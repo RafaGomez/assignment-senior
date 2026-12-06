@@ -11,7 +11,9 @@ Every month a batch of ~60,000 independent items is processed by hand: a person 
 - A fixed pool of workers claims items with a time-limited lease, calls a **fake external API** (a stub that sleeps and sometimes fails), and records the result. The pool size is the limit on calls at the same time (production value 200, small default for the demo).
 - Temporary failures are retried with backoff up to a max number of attempts. Permanent failures (bad input) are not retried. A "success" with empty output counts as a failure (a quality check).
 - If processing stops in the middle of an item, the lease expires and another worker (or a restarted process) picks the item up again. A stale worker cannot overwrite a newer result.
-- When no item is left pending, the run is finalized once: if failed items are ≤ 0.5%, a `_SUCCESS.json` manifest (counts + list of failed items with reasons) is written for the downstream step; otherwise a `_FAILED.json` manifest is written and the downstream step must not start.
+- When no item is left pending, the run is finalized once: if failed items are ≤ 0.5% (every failure counts, bad input included), a `_SUCCESS.json` manifest (counts + list of failed items with reasons) is written for the downstream step; otherwise a `_FAILED.json` manifest is written and the downstream step must not start.
+- A failed run is final: nothing relaunches it automatically. Trying again is a person's decision, made by requesting a new run id.
+- Every API call carries the idempotency key `<run id>:<item id>`, which the real API supports, so a call repeated after a crash or retry has no extra effect.
 - One command (`python -m batchrun demo`) runs a run end to end and prints the result. pytest tests cover each behavior.
 - Deliverables from the assignment: `README.md` (how to run), `DESIGN.md` (one page, the full production design), `ai/` folder.
 

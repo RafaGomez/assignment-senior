@@ -40,6 +40,17 @@ The system SHALL reject a run request with an empty item list, and a run id that
 - **WHEN** processing is started for a run whose status is `succeeded` or `failed`
 - **THEN** no item is processed and the run's status and manifest are unchanged
 
+### Requirement: Idempotency key on every call
+Every call to the external API SHALL carry the idempotency key `<run id>:<item id>`, and the key SHALL be the same on every attempt of the item, so a call repeated after a retry, an expired lease or a restart is not applied twice by the API.
+
+#### Scenario: Key reused across attempts
+- **WHEN** an item fails with a temporary error on attempt 1 and is called again on attempt 2
+- **THEN** both calls carry the key `<run id>:<item id>`
+
+#### Scenario: Key reused after a restart
+- **WHEN** processing stops after an item was called but before its result was recorded, and the item is claimed again after a restart
+- **THEN** the new call carries the same key as the first one
+
 ### Requirement: Limit on calls at the same time
 The system SHALL never have more items in processing at the same time than the configured concurrency limit.
 
