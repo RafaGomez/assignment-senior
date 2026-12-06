@@ -1,0 +1,51 @@
+# Spec Delta
+
+## Purpose
+
+Decides when a batch run is finished and tells the downstream step, through a manifest, whether it can start and which items failed.
+
+## ADDED Requirements
+
+### Requirement: Run finishes when no item is left to process
+The system SHALL finalize a run only when every item is `succeeded` or `failed`. Finalization SHALL happen exactly once per run, even if several workers or a restarted process try at the same time.
+
+#### Scenario: Items still pending
+- **WHEN** at least one item of the run is `pending` or in processing
+- **THEN** the run stays `running` and no manifest is written
+
+#### Scenario: Finalize once
+- **WHEN** finalization is attempted twice for the same finished run
+- **THEN** exactly one manifest is written and the run status changes once
+
+### Requirement: Failure threshold
+The system SHALL mark a finished run `succeeded` when the share of `failed` items is at most the configured threshold (default 0.5%), and `failed` otherwise.
+
+#### Scenario: Within threshold
+- **WHEN** a run of 1000 items finishes with 5 failed items
+- **THEN** the run status is `succeeded`
+
+#### Scenario: Above threshold
+- **WHEN** a run of 1000 items finishes with 6 failed items
+- **THEN** the run status is `failed`
+
+### Requirement: Manifest for the downstream step
+When a run is finalized, the system SHALL write a JSON manifest in the run's output directory: `_SUCCESS.json` when the run succeeded, `_FAILED.json` when it failed. The manifest SHALL contain the run id, final status, total, succeeded and failed counts, failure ratio, threshold, and the list of failed items with their reason. The downstream step SHALL start only when `_SUCCESS.json` exists.
+
+#### Scenario: Successful run manifest
+- **WHEN** a run finishes within the threshold with 2 failed items
+- **THEN** `_SUCCESS.json` exists, lists both failed item ids with reasons, and `_FAILED.json` does not exist
+
+#### Scenario: Failed run manifest
+- **WHEN** a run finishes above the threshold
+- **THEN** `_FAILED.json` exists with the counts and failed items, and `_SUCCESS.json` does not exist
+
+#### Scenario: Manifest written atomically
+- **WHEN** the downstream step reads the manifest
+- **THEN** it never sees a partially written file
+
+### Requirement: Run end to end with one command
+The system SHALL provide one command that requests a demo run, processes it with the fake API, and prints the final status and manifest path.
+
+#### Scenario: Demo command
+- **WHEN** the user runs `python -m batchrun demo --items 200`
+- **THEN** the command exits 0 after the run is finalized and prints the run status and the manifest path
