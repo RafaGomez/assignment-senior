@@ -7,7 +7,7 @@ Processes every item of a requested batch run on its own, with a limit on calls 
 ## ADDED Requirements
 
 ### Requirement: Request a run
-The system SHALL accept a run request made of a run id and a list of item ids with their input, and SHALL store every item as pending. A request with a run id that already exists SHALL NOT create new items or reset finished ones.
+The system SHALL accept a run request made of a run id and a list of item ids with their input, and SHALL store the run and all its items as pending in one step: either all are stored or none. A request with a run id that already exists SHALL be ignored entirely: no item is added, removed or reset, whatever item list it carries.
 
 #### Scenario: New run
 - **WHEN** a run is requested with id `2026-12` and 100 items
@@ -16,6 +16,29 @@ The system SHALL accept a run request made of a run id and a list of item ids wi
 #### Scenario: Same run requested twice
 - **WHEN** run `2026-12` is requested again after 40 of its items succeeded
 - **THEN** the run still has 100 items and the 40 succeeded items keep their status and output
+
+#### Scenario: Same run id with a different item list
+- **WHEN** run `2026-12` (100 items, already finalized) is requested again with 250 items
+- **THEN** the run still has its original 100 items and its final status is unchanged
+
+### Requirement: Reject invalid run requests
+The system SHALL reject a run request with an empty item list, and a run id that is not made only of letters, digits, `-`, `_` and `.` (and is not `.` or `..`). Processing a run id that does not exist SHALL fail with a clear error.
+
+#### Scenario: Empty item list
+- **WHEN** a run is requested with 0 items
+- **THEN** the request fails with an error and no run is stored
+
+#### Scenario: Unsafe run id
+- **WHEN** a run is requested with id `../x`
+- **THEN** the request fails with an error and no run is stored
+
+#### Scenario: Unknown run
+- **WHEN** processing is started for a run id that was never requested
+- **THEN** it fails with a "run not found" error
+
+#### Scenario: Run already finalized
+- **WHEN** processing is started for a run whose status is `succeeded` or `failed`
+- **THEN** no item is processed and the run's status and manifest are unchanged
 
 ### Requirement: Limit on calls at the same time
 The system SHALL never have more items in processing at the same time than the configured concurrency limit.
@@ -50,11 +73,15 @@ The system SHALL treat a processing result with empty output as a permanent fail
 - **THEN** the item ends `failed` with reason `empty_output` and is listed among failed items
 
 ### Requirement: Recover items left in the middle of processing
-An item in processing SHALL be held by a lease with an expiry time. When the lease expires before a result is recorded, the item SHALL become available to process again. A result from a worker whose lease is no longer valid SHALL be discarded.
+An item in processing SHALL be held by a lease with an expiry time. Every claim, including a claim after an expired lease, SHALL count as an attempt. When a lease expires before a result is recorded, the item SHALL become available again, or SHALL be marked `failed` with reason `max_attempts: lease expired` if it already used the maximum attempts. A result from a worker whose lease is no longer valid SHALL be discarded.
 
 #### Scenario: Process stopped mid-item
 - **WHEN** a worker claims an item and stops without recording a result, and the lease expires
 - **THEN** a later processing pass claims the item again and it ends `succeeded` or `failed`
+
+#### Scenario: Lease keeps expiring
+- **WHEN** an item's lease expires on every attempt (the item crashes its worker or is slower than the lease) and max attempts is 3
+- **THEN** after the third expired lease the item ends `failed` with reason `max_attempts: lease expired` and the run can finish
 
 #### Scenario: Stale worker finishes late
 - **WHEN** a worker's lease expired, the item was claimed by another worker, and the first worker then reports a result
@@ -63,3 +90,14 @@ An item in processing SHALL be held by a lease with an expiry time. When the lea
 #### Scenario: Restart resumes the run
 - **WHEN** processing of a run is stopped and started again with the same run id
 - **THEN** only items not yet `succeeded` or `failed` are processed and the run reaches completion
+
+### Requirement: Stop cleanly when interrupted
+When processing is interrupted (Ctrl+C or a termination signal), the system SHALL stop claiming new items, let in-flight items finish or be abandoned, leave the run `running` without finalizing it, and exit promptly. An unexpected error in a worker SHALL stop processing with a visible error instead of being silently lost.
+
+#### Scenario: Ctrl+C during a run
+- **WHEN** the user presses Ctrl+C while a run is being processed
+- **THEN** the process exits within a few seconds, the run is still `running`, no manifest is written, and running the same run id again finishes it
+
+#### Scenario: Worker fails unexpectedly
+- **WHEN** a worker hits an error outside the item processing (for example a database error that retrying does not fix)
+- **THEN** processing stops with that error reported and the run is not finalized

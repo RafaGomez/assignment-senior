@@ -7,7 +7,7 @@ Decides when a batch run is finished and tells the downstream step, through a ma
 ## ADDED Requirements
 
 ### Requirement: Run finishes when no item is left to process
-The system SHALL finalize a run only when every item is `succeeded` or `failed`. Finalization SHALL happen exactly once per run, even if several workers or a restarted process try at the same time.
+The system SHALL finalize a run only when every item is `succeeded` or `failed`. Finalization SHALL happen exactly once per run, even if several workers or a restarted process try at the same time, and the final status and counts SHALL come from the same consistent view of the items that allowed finalization.
 
 #### Scenario: Items still pending
 - **WHEN** at least one item of the run is `pending` or in processing
@@ -16,6 +16,10 @@ The system SHALL finalize a run only when every item is `succeeded` or `failed`.
 #### Scenario: Finalize once
 - **WHEN** finalization is attempted twice for the same finished run
 - **THEN** exactly one manifest is written and the run status changes once
+
+#### Scenario: Item finishes during finalization
+- **WHEN** the last open item is recorded as `failed` while finalization is being attempted
+- **THEN** either finalization does not happen yet, or it happens with counts that include that failed item; never with counts that miss it
 
 ### Requirement: Failure threshold
 The system SHALL mark a finished run `succeeded` when the share of `failed` items is at most the configured threshold (default 0.5%), and `failed` otherwise.
@@ -29,7 +33,7 @@ The system SHALL mark a finished run `succeeded` when the share of `failed` item
 - **THEN** the run status is `failed`
 
 ### Requirement: Manifest for the downstream step
-When a run is finalized, the system SHALL write a JSON manifest in the run's output directory: `_SUCCESS.json` when the run succeeded, `_FAILED.json` when it failed. The manifest SHALL contain the run id, final status, total, succeeded and failed counts, failure ratio, threshold, and the list of failed items with their reason. The downstream step SHALL start only when `_SUCCESS.json` exists.
+When a run is finalized, the system SHALL write a JSON manifest in a directory of its own for that run (`<output root>/<run id>/`): `_SUCCESS.json` when the run succeeded, `_FAILED.json` when it failed. The manifest SHALL contain the run id, final status, total, succeeded and failed counts, failure ratio, threshold, and the list of failed items with their reason. The downstream step SHALL start only when `_SUCCESS.json` exists.
 
 #### Scenario: Successful run manifest
 - **WHEN** a run finishes within the threshold with 2 failed items
@@ -41,7 +45,11 @@ When a run is finalized, the system SHALL write a JSON manifest in the run's out
 
 #### Scenario: Manifest written atomically
 - **WHEN** the downstream step reads the manifest
-- **THEN** it never sees a partially written file
+- **THEN** it never sees a partially written file, even if two processes write the manifest for the same run at the same time
+
+#### Scenario: Two runs share an output root
+- **WHEN** run `a` succeeds and run `b` fails with the same output root
+- **THEN** `<root>/a/_SUCCESS.json` and `<root>/b/_FAILED.json` both exist and neither run's directory contains the other's manifest
 
 ### Requirement: Run end to end with one command
 The system SHALL provide one command that requests a demo run, processes it with the fake API, and prints the final status and manifest path.
