@@ -1,0 +1,777 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Team
+ ▝▝   ▝▝   ~\github\codetest
+
+
+❯ There is only one e2e test called                                             
+  test_restart_in_the_middle_reaches_finalized_run.                             
+                                                                                
+  I need more tests to cover other scenarios. There is no test even for happy   
+  path.                                                                         
+  Add e2e tests for at least the following:                                     
+  - Happy path.                                                                 
+  - a run that completes successfully but contains failures within the allowed  
+  threshold.                                                                    
+  - a slow worker.                                                              
+  - a failed run that is triggered again.                                       
+  - Concurrency: two executions initiated for the same ID.                      
+  - A crash occurring between the write to SQLite and the creation of the       
+  _SUCCESS.json file, followed by a re-execution.                               
+  - A "poisoned" item that does not retry indefinitely.                         
+                                                                                
+  If you think any other important edge cases are missing, please add those as  
+  well.                                                                         
+
+  Read 1 file, listed 1 directory, ran 2 shell commands (ctrl+o to expand)
+
+● Now I'll write the new e2e tests, keeping the existing one.
+
+● Write(tests\test_e2e.py)
+  ⎿  Added 449 lines, removed 1 line
+       1 +"""End-to-end tests: request a run, process it with the fake AP
+         +I, check DB + manifest.                                        
+       2 +                                                               
+       3 +Each test drives the real `process_run` (thread pool, SQLite, l
+         +eases, finalization)                                           
+       4 +or the CLI, and only fakes the external API.                   
+       5 +"""                                                            
+       6  import json
+       7  import os
+       8 +import subprocess                                              
+       9 +import sys                                                     
+      10  import threading
+      11 +import time                                                    
+      12 +from collections import Counter                                
+      13 
+       5 -from batchrun import store                                     
+      14 +import pytest                                                  
+      15 +                                                               
+      16 +from batchrun import completion, store                         
+      17 +from batchrun.__main__ import main                             
+      18  from batchrun.db import connect
+      19  from batchrun.fake_api import FakeApi
+      20  from batchrun.worker import process_run
+      21 
+      22  KW = dict(concurrency=8, backoff_base=0.001, poll_interval=0.00
+          5, max_attempts=3)
+      23 +REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__f
+         +ile__)))                                                       
+      24 
+      25 
+      26 +class Crash(BaseException):                                    
+      27 +    """Stands in for the process dying (kill -9, OOM): not caug
+         +ht as an item error."""                                        
+      28 +                                                               
+      29 +                                                               
+      30 +class ScriptedApi:                                             
+      31 +    """Wraps FakeApi with per-item behaviour the fake API does 
+         +not offer.                                                     
+      32 +                                                               
+      33 +    slow:  item_id -> (seconds, "once" | "always"): sleep, then
+         + return a 'late' result.                                       
+      34 +    crash: item ids whose call raises Crash, i.e. takes the who
+         +le process down.                                               
+      35 +    """                                                        
+      36 +                                                               
+      37 +    def __init__(self, inner=None, slow=None, crash=()):       
+      38 +        self.inner = inner or FakeApi()                        
+      39 +        self.slow = slow or {}                                 
+      40 +        self.crash = set(crash)                                
+      41 +        self.calls = Counter()                                 
+      42 +        self.keys = []                                         
+      43 +        self._lock = threading.Lock()                          
+      44 +                                                               
+      45 +    def call(self, item_id, payload, idempotency_key):         
+      46 +        with self._lock:                                       
+      47 +            self.calls[item_id] += 1                           
+      48 +            n = self.calls[item_id]                            
+      49 +            self.keys.append(idempotency_key)                  
+      50 +        if item_id in self.crash:                              
+      51 +            raise Crash(f"poison item {item_id}")              
+      52 +        if item_id in self.slow:                               
+      53 +            seconds, mode = self.slow[item_id]                 
+      54 +            if mode == "always" or n == 1:                     
+      55 +                time.sleep(seconds)                            
+      56 +                return f"late:{payload}:{n}"                   
+      57 +        return self.inner.call(item_id, payload, idempotency_ke
+         +y)                                                             
+      58 +                                                               
+      59 +                                                               
+      60 +def new_run(db_path, run_id, n):                               
+      61 +    conn = connect(db_path)                                    
+      62 +    assert store.create_run(conn, run_id, [(str(i), f"in{i}") f
+         +or i in range(n)])                                             
+      63 +    return conn                                                
+      64 +                                                               
+      65 +                                                               
+      66 +def items_by_id(conn, run_id):                                 
+      67 +    return {r["item_id"]: r for r in                           
+      68 +            conn.execute("SELECT * FROM items WHERE run_id=?", 
+         +(run_id,))}                                                    
+      69 +                                                               
+      70 +                                                               
+      71 +def run_dir(out, run_id):                                      
+      72 +    return os.path.join(out, run_id)                           
+      73 +                                                               
+      74 +                                                               
+      75 +def load(out, run_id, name):                                   
+      76 +    with open(os.path.join(out, run_id, name), encoding="utf-8"
+         +) as f:                                                        
+      77 +        return json.load(f)                                    
+      78 +                                                               
+      79 +                                                               
+      80 +def snapshot(conn, run_id):                                    
+      81 +    run = dict(store.get_run(conn, run_id))                    
+      82 +    items = {k: dict(v) for k, v in items_by_id(conn, run_id).i
+         +tems()}                                                        
+      83 +    return run, items                                          
+      84 +                                                               
+      85 +                                                               
+      86 +# -------------------------------------------------------------
+         +-------------- restart                                         
+      87 +                                                               
+      88 +                                                               
+      89  def test_restart_in_the_middle_reaches_finalized_run(db_path, t
+          mp_path):
+      90      c = connect(db_path)
+      91      store.create_run(c, "e2e", [(str(i), f"in{i}") for i in ran
+          ge(200)])
+     ...
+      110      assert {f["item_id"]: f["reason"].split(":")[0] for f in m
+           ["failed_items"]} == {
+      111          "10": "permanent", "20": "empty_output", "30": "max_at
+           tempts"}
+      112      assert store.counts(c, "e2e")["pending"] == 0
+      113 +                                                              
+      114 +                                                              
+      115 +# ------------------------------------------------------------
+          +--------------- happy path                                    
+      116 +                                                              
+      117 +                                                              
+      118 +def test_happy_path_every_item_succeeds_once(db_path, tmp_path
+          +):                                                            
+      119 +    out = str(tmp_path / "out")                               
+      120 +    conn = new_run(db_path, "happy", 100)                     
+      121 +    api = FakeApi(latency=(0.001, 0.004), seed=3)             
+      122 +                                                              
+      123 +    assert process_run("happy", db_path, api, out, **KW) == "s
+          +ucceeded"                                                     
+      124 +                                                              
+      125 +    # every item called exactly once, with key <run>:<item>   
+      126 +    assert sorted(api.received_keys) == sorted(f"happy:{i}" fo
+          +r i in range(100))                                            
+      127 +    assert api.max_in_flight <= KW["concurrency"]             
+      128 +    items = items_by_id(conn, "happy")                        
+      129 +    assert all(r["status"] == "succeeded" for r in items.value
+          +s())                                                          
+      130 +    assert all(r["attempts"] == 1 for r in items.values())    
+      131 +    assert all(r["output"] == f"result:in{k}" for k, r in item
+          +s.items())                                                    
+      132 +    assert all(r["lease_token"] is None for r in items.values(
+          +))                                                            
+      133 +                                                              
+      134 +    run = store.get_run(conn, "happy")                        
+      135 +    assert run["status"] == "succeeded" and run["finished_at"]
+          + is not None                                                  
+      136 +    assert sorted(os.listdir(run_dir(out, "happy"))) == ["_SUC
+          +CESS.json"]                                                   
+      137 +    m = load(out, "happy", "_SUCCESS.json")                   
+      138 +    assert m == {"run_id": "happy", "status": "succeeded", "to
+          +tal": 100, "succeeded": 100,                                  
+      139 +                 "failed": 0, "failure_ratio": 0.0, "threshold
+          +": completion.DEFAULT_THRESHOLD,                              
+      140 +                 "finished_at": run["finished_at"], "failed_it
+          +ems": []}                                                     
+      141 +                                                              
+      142 +                                                              
+      143 +def test_transient_errors_recover_with_same_key(db_path, tmp_p
+          +ath):                                                         
+      144 +    conn = new_run(db_path, "flaky", 50)                      
+      145 +    api = FakeApi(transient_once_ids={"3", "4"}, transient_rat
+          +e=0.1, seed=11)                                               
+      146 +                                                              
+      147 +    assert process_run("flaky", db_path, api, str(tmp_path), *
+          +*dict(KW, max_attempts=10)) == "succeeded"                    
+      148 +                                                              
+      149 +    items = items_by_id(conn, "flaky")                        
+      150 +    assert all(r["status"] == "succeeded" for r in items.value
+          +s())                                                          
+      151 +    assert items["3"]["attempts"] >= 2 and items["4"]["attempt
+          +s"] >= 2                                                      
+      152 +    # one key per item, reused on every attempt               
+      153 +    per_key = Counter(api.received_keys)                      
+      154 +    assert set(per_key) == {f"flaky:{i}" for i in range(50)}  
+      155 +    assert all(per_key[f"flaky:{k}"] == r["attempts"] for k, r
+          + in items.items())                                            
+      156 +    assert load(str(tmp_path), "flaky", "_SUCCESS.json")["fail
+          +ed"] == 0                                                     
+      157 +                                                              
+      158 +                                                              
+      159 +def test_succeeded_run_processed_again_does_nothing(db_path, t
+          +mp_path):                                                     
+      160 +    conn = new_run(db_path, "done", 20)                       
+      161 +    assert process_run("done", db_path, FakeApi(), str(tmp_pat
+          +h), **KW) == "succeeded"                                      
+      162 +    path = os.path.join(tmp_path, "done", "_SUCCESS.json")    
+      163 +    before_bytes, before_mtime = open(path, "rb").read(), os.s
+          +tat(path).st_mtime_ns                                         
+      164 +    before = snapshot(conn, "done")                           
+      165 +                                                              
+      166 +    api = FakeApi()                                           
+      167 +    assert process_run("done", db_path, api, str(tmp_path), **
+          +KW) == "succeeded"                                            
+      168 +    assert api.received_keys == []                            
+      169 +    assert snapshot(conn, "done") == before                   
+      170 +    assert open(path, "rb").read() == before_bytes            
+      171 +    assert os.stat(path).st_mtime_ns == before_mtime          
+      172 +                                                              
+      173 +                                                              
+      174 +# ------------------------------------------------------------
+          +--------------- threshold                                     
+      175 +                                                              
+      176 +                                                              
+      177 +@pytest.mark.parametrize("api_kwargs, reasons", [             
+      178 +    (dict(permanent_ids={"5"}), {"5": "permanent"}),          
+      179 +    (dict(empty_ids={"5"}), {"5": "empty_output"}),           
+      180 +    (dict(always_transient_ids={"5"}), {"5": "max_attempts"}),
+      181 +])                                                            
+      182 +def test_success_with_failures_within_threshold(db_path, tmp_p
+          +ath, api_kwargs, reasons):                                    
+      183 +    # 1/200 = 0.5%: exactly at the threshold still counts as s
+          +uccess                                                        
+      184 +    conn = new_run(db_path, "within", 200)                    
+      185 +    assert process_run("within", db_path, FakeApi(**api_kwargs
+          +), str(tmp_path), **KW) == "succeeded"                        
+      186 +                                                              
+      187 +    assert not os.path.exists(os.path.join(tmp_path, "within",
+          + "_FAILED.json"))                                             
+      188 +    m = load(str(tmp_path), "within", "_SUCCESS.json")        
+      189 +    assert (m["status"], m["total"], m["succeeded"], m["failed
+          +"]) == ("succeeded", 200, 199, 1)                             
+      190 +    assert m["failure_ratio"] == pytest.approx(0.005)         
+      191 +    assert {f["item_id"]: f["reason"].split(":")[0] for f in m
+          +["failed_items"]} == reasons                                  
+      192 +    assert store.counts(conn, "within") == {"pending": 0, "in_
+          +progress": 0,                                                 
+      193 +                                            "succeeded": 199, 
+          +"failed": 1}                                                  
+      194 +                                                              
+      195 +                                                              
+      196 +def test_one_failure_over_threshold_fails_run(db_path, tmp_pat
+          +h):                                                           
+      197 +    # 2/200 = 1%: mixed reasons all count toward the ratio    
+      198 +    new_run(db_path, "over", 200)                             
+      199 +    api = FakeApi(permanent_ids={"5"}, always_transient_ids={"
+          +6"})                                                          
+      200 +    assert process_run("over", db_path, api, str(tmp_path), **
+          +KW) == "failed"                                               
+      201 +    assert not os.path.exists(os.path.join(tmp_path, "over", "
+          +_SUCCESS.json"))                                              
+      202 +    m = load(str(tmp_path), "over", "_FAILED.json")           
+      203 +    assert (m["status"], m["failed"], m["failure_ratio"]) == (
+          +"failed", 2, 0.01)                                            
+      204 +                                                              
+      205 +                                                              
+      206 +# ------------------------------------------------------------
+          +--------------- slow worker                                   
+      207 +                                                              
+      208 +                                                              
+      209 +def test_slow_worker_lease_expires_and_late_result_is_discarde
+          +d(db_path, tmp_path):                                         
+      210 +    """Item 7 is slower than its lease once: another worker ta
+          +kes it over and the                                           
+      211 +    slow worker's late result must not overwrite the current h
+          +older's result."""                                            
+      212 +    conn = new_run(db_path, "slow", 50)                       
+      213 +    api = ScriptedApi(slow={"7": (0.6, "once")})              
+      214 +                                                              
+      215 +    t0 = time.monotonic()                                     
+      216 +    status = process_run("slow", db_path, api, str(tmp_path), 
+          +lease_seconds=0.1, **KW)                                      
+      217 +    assert status == "succeeded"                              
+      218 +                                                              
+      219 +    item = items_by_id(conn, "slow")["7"]                     
+      220 +    assert item["status"] == "succeeded"                      
+      221 +    assert item["attempts"] == 2                              
+      222 +    assert item["output"] == "result:in7"           # the seco
+          +nd (current) holder's result                                  
+      223 +    assert api.calls["7"] == 2                                
+      224 +    assert [k for k in api.keys if k == "slow:7"] == ["slow:7"
+          +, "slow:7"]                                                   
+      225 +    # the other items were not held back by the slow one      
+      226 +    assert all(api.calls[str(i)] == 1 for i in range(50) if i 
+          +!= 7)                                                         
+      227 +    # process_run waits for the slow thread before returning, 
+          +but no longer than that                                       
+      228 +    assert time.monotonic() - t0 < 5                          
+      229 +    assert load(str(tmp_path), "slow", "_SUCCESS.json")["faile
+          +d"] == 0                                                      
+      230 +                                                              
+      231 +                                                              
+      232 +def test_item_always_slower_than_lease_fails_and_run_finishes(
+          +db_path, tmp_path):                                           
+      233 +    conn = new_run(db_path, "always-slow", 200)               
+      234 +    api = ScriptedApi(slow={"7": (0.5, "always")})            
+      235 +                                                              
+      236 +    status = process_run("always-slow", db_path, api, str(tmp_
+          +path), lease_seconds=0.1, **KW)                               
+      237 +                                                              
+      238 +    item = items_by_id(conn, "always-slow")["7"]              
+      239 +    assert item["status"] == "failed"                         
+      240 +    assert item["error"] == "max_attempts: lease expired"     
+      241 +    assert item["attempts"] == KW["max_attempts"]             
+      242 +    assert item["output"] is None                    # no late
+          + result slipped in                                            
+      243 +    assert api.calls["7"] == KW["max_attempts"]               
+      244 +    assert status == "succeeded"                     # 1/200 i
+          +s within the threshold                                        
+      245 +    m = load(str(tmp_path), "always-slow", "_SUCCESS.json")   
+      246 +    assert m["failed_items"] == [{"item_id": "7", "reason": "m
+          +ax_attempts: lease expired",                                  
+      247 +                                  "attempts": KW["max_attempts
+          +"]}]                                                          
+      248 +                                                              
+      249 +                                                              
+      250 +# ------------------------------------------------------------
+          +--------------- failed run again                              
+      251 +                                                              
+      252 +                                                              
+      253 +def test_failed_run_triggered_again_is_not_reprocessed(db_path
+          +, tmp_path):                                                  
+      254 +    out = str(tmp_path)                                       
+      255 +    conn = new_run(db_path, "2026-12", 100)                   
+      256 +    first = FakeApi(permanent_ids={"1", "2"})                 
+      257 +    assert process_run("2026-12", db_path, first, out, **KW) =
+          += "failed"                                                    
+      258 +    path = os.path.join(out, "2026-12", "_FAILED.json")       
+      259 +    before_bytes, before_mtime = open(path, "rb").read(), os.s
+          +tat(path).st_mtime_ns                                         
+      260 +    before = snapshot(conn, "2026-12")                        
+      261 +                                                              
+      262 +    # trigger again, now with an API that would succeed on eve
+          +rything                                                       
+      263 +    again = FakeApi()                                         
+      264 +    assert process_run("2026-12", db_path, again, out, **KW) =
+          += "failed"                                                    
+      265 +    # requesting the same run id again (even with another item
+          + list) is ignored                                             
+      266 +    assert not store.create_run(conn, "2026-12", [(str(i), "x"
+          +) for i in range(250)])                                       
+      267 +    assert process_run("2026-12", db_path, again, out, **KW) =
+          += "failed"                                                    
+      268 +                                                              
+      269 +    assert again.received_keys == []                          
+      270 +    assert snapshot(conn, "2026-12") == before                
+      271 +    assert open(path, "rb").read() == before_bytes            
+      272 +    assert os.stat(path).st_mtime_ns == before_mtime          
+      273 +    assert sorted(os.listdir(os.path.join(out, "2026-12"))) ==
+          + ["_FAILED.json"]                                             
+      274 +                                                              
+      275 +    # a person retries with a new run id: processed on its own
+          +, old run untouched                                           
+      276 +    new_run(db_path, "2026-12-retry1", 100)                   
+      277 +    retry = FakeApi()                                         
+      278 +    assert process_run("2026-12-retry1", db_path, retry, out, 
+          +**KW) == "succeeded"                                          
+      279 +    assert {k.split(":")[0] for k in retry.received_keys} == {
+          +"2026-12-retry1"}                                             
+      280 +    assert snapshot(conn, "2026-12") == before                
+      281 +    assert open(path, "rb").read() == before_bytes            
+      282 +    assert os.path.exists(os.path.join(out, "2026-12-retry1", 
+          +"_SUCCESS.json"))                                             
+      283 +                                                              
+      284 +                                                              
+      285 +def test_cli_failed_run_triggered_again(tmp_path, capsys):    
+      286 +    args = ["demo", "--items", "200", "--run-id", "cli", "--db
+          +", str(tmp_path / "b.db"),                                    
+      287 +            "--out", str(tmp_path / "runs"), "--transient-rate
+          +", "0", "--backoff", "0.001",                                 
+      288 +            "--bad-items"]                                    
+      289 +    assert main(args) == 0                                    
+      290 +    first = capsys.readouterr().out                           
+      291 +    assert "run cli: created" in first and "status: failed" in
+          + first                                                        
+      292 +    manifest = tmp_path / "runs" / "cli" / "_FAILED.json"     
+      293 +    before = manifest.read_bytes()                            
+      294 +                                                              
+      295 +    assert main(args) == 0                                    
+      296 +    second = capsys.readouterr().out                          
+      297 +    assert "run cli: already exists" in second                
+      298 +    assert "run already finalized as 'failed' (not reprocessed
+          +)" in second                                                  
+      299 +    assert f"manifest: {manifest}" in second                  
+      300 +    assert manifest.read_bytes() == before                    
+      301 +                                                              
+      302 +                                                              
+      303 +# ------------------------------------------------------------
+          +--------------- concurrency                                   
+      304 +                                                              
+      305 +                                                              
+      306 +def test_two_executions_same_run_id_in_parallel(db_path, tmp_p
+          +ath):                                                         
+      307 +    out = str(tmp_path)                                       
+      308 +    conn = new_run(db_path, "dup", 300)                       
+      309 +    apis = [FakeApi(latency=(0.003, 0.008), seed=s) for s in (
+          +1, 2)]                                                        
+      310 +    results, errors = [None, None], []                        
+      311 +    barrier = threading.Barrier(2)                            
+      312 +                                                              
+      313 +    def go(i):                                                
+      314 +        try:                                                  
+      315 +            barrier.wait()                                    
+      316 +            results[i] = process_run("dup", db_path, apis[i], 
+          +out,                                                          
+      317 +                                     **dict(KW, concurrency=4)
+          +)                                                             
+      318 +        except BaseException as e:  # surface in the main thre
+          +ad                                                            
+      319 +            errors.append(e)                                  
+      320 +                                                              
+      321 +    threads = [threading.Thread(target=go, args=(i,)) for i in
+          + range(2)]                                                    
+      322 +    for t in threads:                                         
+      323 +        t.start()                                             
+      324 +    for t in threads:                                         
+      325 +        t.join(30)                                            
+      326 +    assert not errors                                         
+      327 +    assert results == ["succeeded", "succeeded"]              
+      328 +                                                              
+      329 +    # both executions really did work, and no item was process
+          +ed twice                                                      
+      330 +    assert apis[0].received_keys and apis[1].received_keys    
+      331 +    all_keys = apis[0].received_keys + apis[1].received_keys  
+      332 +    assert sorted(all_keys) == sorted(f"dup:{i}" for i in rang
+          +e(300))                                                       
+      333 +    assert all(r["attempts"] == 1 for r in items_by_id(conn, "
+          +dup").values())                                               
+      334 +    # finalized once, one manifest, no leftover temp files    
+      335 +    assert sorted(os.listdir(os.path.join(out, "dup"))) == ["_
+          +SUCCESS.json"]                                                
+      336 +    m = load(out, "dup", "_SUCCESS.json")                     
+      337 +    assert (m["total"], m["succeeded"]) == (300, 300)         
+      338 +    assert m["finished_at"] == store.get_run(conn, "dup")["fin
+          +ished_at"]                                                    
+      339 +                                                              
+      340 +                                                              
+      341 +def test_two_processes_same_run_id_in_parallel(tmp_path):     
+      342 +    db, out = str(tmp_path / "b.db"), str(tmp_path / "runs")  
+      343 +    cmd = [sys.executable, "-m", "batchrun", "demo", "--items"
+          +, "300", "--run-id", "dup",                                   
+      344 +           "--db", db, "--out", out, "--transient-rate", "0", 
+          +"--concurrency", "10",                                        
+      345 +           "--backoff", "0.001"]                              
+      346 +    procs = [subprocess.Popen(cmd, cwd=REPO_ROOT, stdout=subpr
+          +ocess.PIPE,                                                   
+      347 +                              stderr=subprocess.PIPE, text=Tru
+          +e) for _ in range(2)]                                         
+      348 +    outputs = [p.communicate(timeout=60) for p in procs]      
+      349 +                                                              
+      350 +    for p, (stdout, stderr) in zip(procs, outputs):           
+      351 +        assert p.returncode == 0, stderr                      
+      352 +        assert "status: succeeded" in stdout                  
+      353 +    created = [o for o, _ in outputs if "run dup: created" in 
+          +o]                                                            
+      354 +    assert len(created) == 1                       # only one 
+          +request stored the run                                        
+      355 +                                                              
+      356 +    conn = connect(db)                                        
+      357 +    items = items_by_id(conn, "dup")                          
+      358 +    assert len(items) == 300                                  
+      359 +    assert all(r["status"] == "succeeded" and r["attempts"] ==
+          + 1 for r in items.values())                                   
+      360 +    assert sorted(os.listdir(os.path.join(out, "dup"))) == ["_
+          +SUCCESS.json"]                                                
+      361 +    assert load(out, "dup", "_SUCCESS.json")["total"] == 300  
+      362 +                                                              
+      363 +                                                              
+      364 +# ------------------------------------------------------------
+          +--------------- crash before manifest                         
+      365 +                                                              
+      366 +                                                              
+      367 +@pytest.mark.parametrize("permanent, status, name", [         
+      368 +    (set(), "succeeded", "_SUCCESS.json"),                    
+      369 +    ({"1", "2"}, "failed", "_FAILED.json"),                   
+      370 +])                                                            
+      371 +def test_crash_between_db_commit_and_manifest_then_rerun(db_pa
+          +th, tmp_path, monkeypatch,                                    
+      372 +                                                         perma
+          +nent, status, name):                                          
+      373 +    out = str(tmp_path)                                       
+      374 +    conn = new_run(db_path, "crash", 100)                     
+      375 +    real_write = completion._write_atomic                     
+      376 +                                                              
+      377 +    def crash_mid_write(path, payload):                       
+      378 +        # leave a half-written temp file behind, as a killed p
+          +rocess would                                                  
+      379 +        with open(os.path.join(os.path.dirname(path), "partial
+          +.tmp"), "w") as f:                                            
+      380 +            f.write('{"run_id": "cra')                        
+      381 +        raise Crash("killed after the DB commit, before the ma
+          +nifest")                                                      
+      382 +                                                              
+      383 +    os.makedirs(os.path.join(out, "crash"))                   
+      384 +    monkeypatch.setattr(completion, "_write_atomic", crash_mid
+          +_write)                                                       
+      385 +    with pytest.raises(Crash):                                
+      386 +        process_run("crash", db_path, FakeApi(permanent_ids=pe
+          +rmanent), out, **KW)                                          
+      387 +                                                              
+      388 +    # the DB says finalized, but the downstream has nothing to
+          + start from                                                   
+      389 +    run = store.get_run(conn, "crash")                        
+      390 +    assert run["status"] == status and run["finished_at"] is n
+          +ot None                                                       
+      391 +    assert not os.path.exists(os.path.join(out, "crash", "_SUC
+          +CESS.json"))                                                  
+      392 +    assert not os.path.exists(os.path.join(out, "crash", "_FAI
+          +LED.json"))                                                   
+      393 +                                                              
+      394 +    # re-execution: nothing is reprocessed, the manifest is re
+          +built from the DB                                             
+      395 +    monkeypatch.setattr(completion, "_write_atomic", real_writ
+          +e)                                                            
+      396 +    api = FakeApi()                                           
+      397 +    assert process_run("crash", db_path, api, out, **KW) == st
+          +atus                                                          
+      398 +    assert api.received_keys == []                            
+      399 +    m = load(out, "crash", name)                              
+      400 +    assert m["status"] == status and m["total"] == 100        
+      401 +    assert m["failed"] == len(permanent)                      
+      402 +    assert sorted(f["item_id"] for f in m["failed_items"]) == 
+          +sorted(permanent)                                             
+      403 +    assert m["finished_at"] == run["finished_at"]   # same fin
+          +alization, not a new one                                      
+      404 +    other = "_FAILED.json" if name == "_SUCCESS.json" else "_S
+          +UCCESS.json"                                                  
+      405 +    assert not os.path.exists(os.path.join(out, "crash", other
+          +))                                                            
+      406 +                                                              
+      407 +                                                              
+      408 +# ------------------------------------------------------------
+          +--------------- poisoned items                                
+      409 +                                                              
+      410 +                                                              
+      411 +def test_poisoned_item_with_transient_errors_stops_at_max_atte
+          +mpts(db_path, tmp_path):                                      
+      412 +    conn = new_run(db_path, "poison", 200)                    
+      413 +    api = FakeApi(always_transient_ids={"13"})                
+      414 +                                                              
+      415 +    assert process_run("poison", db_path, api, str(tmp_path), 
+          +**KW) == "succeeded"                                          
+      416 +                                                              
+      417 +    item = items_by_id(conn, "poison")["13"]                  
+      418 +    assert item["status"] == "failed"                         
+      419 +    assert item["error"] == "max_attempts: timeout for 13"    
+      420 +    assert item["attempts"] == KW["max_attempts"]             
+      421 +    assert Counter(api.received_keys)["poison:13"] == KW["max_
+          +attempts"]                                                    
+      422 +                                                              
+      423 +                                                              
+      424 +def test_poisoned_item_that_crashes_the_process_is_given_up(db
+          +_path, tmp_path):                                             
+      425 +    """Item 13 kills the process every time it is called. Rest
+          +arting must not loop                                          
+      426 +    forever: each crash leaves an expired lease, and after max
+          +_attempts the item is                                         
+      427 +    failed and the run finishes."""                           
+      428 +    conn = new_run(db_path, "poison", 200)                    
+      429 +    api = ScriptedApi(crash={"13"})                           
+      430 +                                                              
+      431 +    status, executions = None, 0                              
+      432 +    while status is None and executions < 10:                 
+      433 +        executions += 1                                       
+      434 +        try:                                                  
+      435 +            status = process_run("poison", db_path, api, str(t
+          +mp_path),                                                     
+      436 +                                 lease_seconds=0.05, **KW)    
+      437 +        except Crash:                                         
+      438 +            assert store.get_run(conn, "poison")["status"] == 
+          +"running"                                                     
+      439 +            assert not os.path.exists(os.path.join(tmp_path, "
+          +poison"))                                                     
+      440 +                                                              
+      441 +    assert executions == KW["max_attempts"] + 1      # 3 crash
+          +es, then it is given up                                       
+      442 +    assert status == "succeeded"                     # 1/200 w
+          +ithin threshold                                               
+      443 +    item = items_by_id(conn, "poison")["13"]                  
+      444 +    assert item["status"] == "failed"                         
+      445 +    assert item["error"] == "max_attempts: lease expired"     
+      446 +    assert item["attempts"] == KW["max_attempts"]             
+      447 +    assert api.calls["13"] == KW["max_attempts"]              
+      448 +    assert set(k for k in api.keys if k.endswith(":13")) == {"
+          +poison:13"}                                                   
+      449 +    # every other item was processed exactly once despite the 
+          +crashes                                                       
+      450 +    assert all(api.calls[str(i)] == 1 for i in range(200) if i
+          + != 13)                                                       
+      451 +                                                              
+      452 +                                                              
+      453 +# ------------------------------------------------------------
+          +--------------- other edge cases                              
+      454 +                                                              
+      455 +                                                              
+      456 +def test_two_runs_share_output_root(db_path, tmp_path):       
+      457 +    out = str(tmp_path / "runs")                              
+      458 +    new_run(db_path, "a", 50)                                 
+      459 +    new_run(db_path, "b", 50)                                 
+      460 +    assert process_run("a", db_path, FakeApi(), out, **KW) == 
+          +"succeeded"                                                   
+      461 +    assert process_run("b", db_path, FakeApi(permanent_ids={"1
+          +"}), out, **KW) == "failed"                                   
+      462 +    assert sorted(os.listdir(out)) == ["a", "b"]              
+      463 +    assert os.listdir(os.path.join(out, "a")) == ["_SUCCESS.js
+          +on"]                                                          
+      464 +    assert os.listdir(os.path.join(out, "b")) == ["_FAILED.jso
+          +n"]                                                           
+      465 +                                                              
+      466 +                                                              
+      467 +def test_cli_demo_happy_path(tmp_path, capsys):               
+      468 +    assert main(["demo", "--items", "100", "--run-id", "demo",
+          + "--db", str(tmp_path / "b.db"),                              
+      469 +                 "--out", str(tmp_path / "runs"), "--transient
+          +-rate", "0.1",                                                
+      470 +                 "--backoff", "0.001"]) == 0                  
+      471 +    out = capsys.readouterr().out                             
+      472 +    manifest = tmp_path / "runs" / "demo" / "_SUCCESS.json"   
+      473 +    assert "status: succeeded" in out                         
+      474 +    assert "counts: succeeded=100 failed=0 pending=0 in_progre
+          +ss=0" in out                                                  
+      475 +    assert f"manifest: {manifest}" in out                     
+      476 +    assert json.loads(manifest.read_text())["succeeded"] == 10
+          +0                                                             
+      477 +                                                              
+      478 +                                                              
+      479 +def test_cli_unknown_or_invalid_run_id_fails_cleanly(tmp_path,
+          + capsys):                                                     
+      480 +    rc = main(["demo", "--items", "5", "--run-id", "../x", "--
+          +db", str(tmp_path / "b.db"),                                  
+      481 +               "--out", str(tmp_path / "runs")])              
+      482 +    assert rc == 1                                            
+      483 +    assert "invalid run_id" in capsys.readouterr().err        
+      484 +    assert not (tmp_path / "x").exists() and not (tmp_path / "
+          +runs").exists()                                               
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The concurrency test found a real bug. Let me get the traceback.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Confirmed: it's a real race in production code, not a test problem. Next I'll
+  check the other tests for flakiness by running the suite several times.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Under load, the 50 ms lease is too short: normal items expire and get
+  reclaimed. I'll make the leases in the timing-sensitive tests longer.
+
+● Bash(python - <<'EOF'
+      p="tests/test_e2e.py"; s=open(p,encoding="utf-8").read()…)
+  ⎿  3 passed, 18 deselected in 4.62s
+     3 passed, 18 deselected in 4.71s
+     3 passed, 18 deselected in 4.56s
+  ⎿  1 file changed (binary, mode only, too large, or hidden by a Read 
+     rule)
+     tests\test_e2e.py
+  ⎿  (timeout 5m)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● I added 20 end-to-end tests to tests/test_e2e.py and kept the original one.
+  One of them finds a real race in the production code, and it fails about a
+  third of the time. I only changed tests, and I haven't committed anything.
+
+  I ran the full suite six times on Windows. Five runs passed all 70 tests. In
+  the sixth, test_two_executions_same_run_id_in_parallel failed and everything
+  else passed. Running that test alone, it failed 2 times out of 5.
+
+  The bug. When two executions finish the same run at the same moment, the
+  second one sees the run already finalized but no manifest yet, so it writes
+  the manifest too. On Windows, two os.replace calls onto the same _SUCCESS.json
+  collide, and one fails with PermissionError: [WinError 5] Access denied at
+  batchrun/completion.py:28. That execution then crashes. The database and
+  manifest end up correct, but the spec says two processes writing the manifest
+  at the same time must be safe. A simple fix: if os.replace raises
+  PermissionError and the manifest now exists, treat the write as done, since
+  both writers build the same content from the database. I left the test failing
+  rather than hiding the bug; say if you want me to apply the fix.
+
+  Tests for the scenarios you listed:
+
+  Scenario: Happy path
+  Tests: Every item is called exactly once with key run:item, the concurrency
+    limit holds, all outputs are stored, and the full _SUCCESS.json content is
+    checked. A CLI version of demo is included.
+  ────────────────────────────────────────
+  Scenario: Success with failures within the threshold
+  Tests: One failed item out of 200 (exactly 0.5%) still succeeds; run
+    separately for bad input, empty output and retries used up. _SUCCESS.json
+    lists the failed item and _FAILED.json does not exist. A companion test: 2
+    failures out of 200 makes the run fail.
+  ────────────────────────────────────────
+  Scenario: Slow worker
+  Tests: An item slower than its lease once: another worker takes it over, the
+    slow worker's late result is thrown away, and the item is called twice
+    with the same key. An item that is always slower than its lease ends
+    failed with max_attempts: lease expired, and the run still finishes.
+  ────────────────────────────────────────
+  Scenario: Failed run triggered again
+  Tests: Nothing is called, the database and _FAILED.json are unchanged (same
+    bytes and modification time), and requesting the same run id with 250
+    items is ignored. Retrying under a new run id works and leaves the old run
+    alone. A CLI version is included.
+  ────────────────────────────────────────
+  Scenario: Two executions for the same ID
+  Tests: Two threads running process_run at once (the failing test above).
+    Separately, two real python -m batchrun demo processes on the same
+    database: only one creates the run, every item has 1 attempt, and there is
+    one manifest.
+  ────────────────────────────────────────
+  Scenario: Crash between the SQLite write and the manifest
+  Tests: The crash is simulated after the database commit and leaves a
+    half-written temp file behind. On re-execution nothing is reprocessed and
+    the manifest is rebuilt from the database with the original finished_at.
+    Covered for both _SUCCESS.json and _FAILED.json.
+  ────────────────────────────────────────
+  Scenario: Poisoned item
+  Tests: One that always times out stops at max_attempts. One that crashes the
+    whole process every time: it takes exactly 4 executions (3 crashes, then
+    it is given up), the item ends failed with the same key on every call, and
+    every other item is processed once.
+
+  Edge cases I added:
+  - Temporary errors recover, and each item's key is reused on every attempt.
+  - Running an already-succeeded run again does nothing.
+  - Two runs with the same output folder each write their own manifest in their
+    own subfolder.
+  - The CLI rejects an unsafe run id like ../x and creates nothing.
+
+  The two slow-worker tests and the crashing-item test depend on timing. With
+  50–100 ms leases they failed when the machine was busy, because ordinary items
+  outlived their lease. I lengthened the leases to 300–500 ms, and they then
+  passed three times in a row under load.
+
+✻ Crunched for 10m 30s · done 18:02
+
+※ recap: You asked for more end-to-end tests, and I added 20 covering all your scenarios; they pass except one exposing a real Windows bug when two executions write the manifest at once. Next: tell me whether to fix that bug. (turn off recaps in /config)
+
+❯ commit this changes                                                           
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● I committed the new tests as 2af0910 on master, with the message "test: add
+  e2e tests for main batch run scenarios". The message also mentions the known
+  intermittent failure of test_two_executions_same_run_id_in_parallel on
+  Windows. I haven't pushed.
+
+  The commit contains only tests/test_e2e.py. Some other changes appeared in
+  your working tree during the session, and I left them out:
+  - ai/3 - implementation with claude sonnet.txt is deleted.
+  - ai/03 - implementation with claude sonnet.txt and ai/04 - sesion 4 with 
+    claude.txt are new and not tracked by git yet.
+
+  The first two look like a rename of the same file. Want me to commit these
+  too?
+
+✻ Worked for 10s · done 18:08

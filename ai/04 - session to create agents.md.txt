@@ -1,0 +1,42 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Team
+ ▝▝   ▝▝   ~\github\codetest
+
+
+❯ Create an AGENTS.md file to help other agents improve how they gather context 
+  about this project. Be concise.                                               
+
+  Read 1 file, ran 2 shell commands (ctrl+o to expand)
+
+● Write(AGENTS.md)
+  ⎿  Wrote 52 lines to AGENTS.md
+       1 # AGENTS.md
+       2 
+       3 Take-home assignment: `batchrun`, a first slice of a monthly bat
+         ch run (claim items → call a fake API
+       4 with bounded concurrency → retry → finalize → write `_SUCCESS.js
+         on` / `_FAILED.json`). Python 3.11+,
+       5 standard library only, state in one SQLite file.
+       6 
+       7 ## Read first (in this order)
+       8 
+     … +44 lines (ctrl+o to expand)
+
+● I added AGENTS.md at the repo root. I haven't committed it.
+
+  It tells an agent:
+  - What to read, in order: README.md, then DESIGN.md, then the OpenSpec change
+    in openspec/changes/batch-run-first-slice/ (its specs say how the code
+    should behave), then ai/README.md for the problems hit during
+    implementation. It also points to the original brief PDF in doc/.
+  - Where things are: a one-line role for each of the six files in batchrun/,
+    and how the tests line up with them.
+  - How to run it: the command for the tests and the command for the demo.
+  - What to skip: I checked that ai/openspec/ is the same as openspec/changes/
+    and that the root 3 - implementation with claude sonnet.txt matches the copy
+    in ai/. The file also lists the session transcripts, the OpenSpec tooling
+    folders and the design HTML as optional reading.
+  - How to work: changes go through the OpenSpec workflow, the only outside
+    package is pytest, and branches go from master to main.
+
+✻ Brewed for 33s · done 18:03
