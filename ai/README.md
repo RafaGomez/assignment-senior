@@ -1,7 +1,9 @@
 # AI use
 
-- **Asked:** plan with OpenSpec first (proposal, specs, design, tasks in `openspec/`), then have Claude Code implement the 16 tasks one by one, each with a check that proves it. Setup used is in `agent-setup/`. Session transcripts are exported separately by the author.
-- **Wrong 1 (found by running, not by tests):** the design assumed WAL + `busy_timeout=5000` + `BEGIN IMMEDIATE` was enough. With 50 threads the demo died with `database is locked`; unit tests (≤ 8 threads) passed. First guess (slow fsync, so `synchronous=NORMAL`) did not help and was reverted; measuring showed 0.2 ms per claim, so the cause was unfair lock polling. Fix: a process-wide lock around write transactions (`batchrun/db.py`), and `design.md` was updated.
-- **Wrong 2:** the first Ctrl+C check sent a console event that never arrived (no console in the agent's shell), and left a process running. Replaced by `signal.raise_signal(SIGINT)` in a subprocess: exit code 130, run still `running`, re-run finalizes. A real Ctrl+C in a terminal was not tested by the agent.
-- **Checked by running:** `python -m batchrun demo` (200 items; again with the same run id; `--bad-items` gives `_FAILED.json`; 3000 items at concurrency 50), and `pytest` (50 tests).
-- **Still for the author to check by hand:** press Ctrl+C in a real terminal as README describes, read `DESIGN.md` against the code, and decide if the on-call/alert owner assumption holds.
+**Important**: Having only two hours was a key factor when deciding how to work.
+
+- I used openspec to quickly kick off the project, transforming the assessment into specifications that I later reviewed. I focused on a simple solution, specifying the use of SQLite to orient it toward lightweight local testing to validate the flow.
+- I asked another model (Gemini Neon) for a second opinion, and it caught several issues regarding working with transactions and SQLite, as well as avoiding an infinite loop. Using models from different providers improves validation.
+- I asked it to generate an explanation of the solution in a presentation format so I could review it more quickly (it's saved in this project as HTML).
+- **What did I review?** - The end-to-end (e2e) test scenarios, noticing there was only one and requesting a few more that I considered important. When creating these scenarios, the agent detected a bug.
+- The DESIGN.md file was created and updated with AI, with me giving it a final review and tweaking a few things.
