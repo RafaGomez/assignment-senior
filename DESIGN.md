@@ -37,6 +37,11 @@ asyncio (threads are enough at 20; 200 calls at once is better with asyncio or a
 limiting and a circuit breaker if the API is down (today it would burn attempts). Authentication, multi-tenant reuse
 by other teams (needs per-team run ids, quotas and output roots).
 
-**Next steps.** 1) Move state to Postgres with `FOR UPDATE SKIP LOCKED` claims. 2) Real client with timeouts and
-the idempotency key. 3) Metrics and the four alerts. 4) Output quality checks and the month-over-month comparison.
-5) Run it against the real API on a small run (500 items) before the first full run.
+**Next steps.**
+* Once the use cases are validated, migrate the DB to Postgres and remove SQLite.
+* Containerize the workers with Docker to run them in Kubernetes pods.
+* Handle the 200 request limit so it works properly across multiple pods. Add jitter to retries.
+* Mock the external API using the same error codes as the real one, and handle specific scenarios based on those codes (429 Too Many Requests, Retry-After, etc)
+* Improve observability: add OpenTelemetry, structured logs, and useful metrics.
+* Implement a quality gate for items to catch silent bad runs (e.g. item schema validation, required fields, minimum size, etc)
+
