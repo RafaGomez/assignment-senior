@@ -1,0 +1,367 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Team
+ ▝▝   ▝▝   ~\github\codetest
+
+
+❯ For the review of the technical test, it would be useful to include a set of  
+  commands in the README for running various scenarios—such as "happy paths,"   
+  failed runs, etc.—to facilitate the validation process.                       
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● Let me run each candidate scenario against a scratch DB to confirm the real
+  outputs before documenting them.
+
+● Bash(S="C:/Users/ragomez/AppData/Local/Temp/claude/s/541350969889/scratchpad/v
+      " && rm -rf "$S" && O="--db $S/b.db --out $S/runs" &&
+      r(){ echo "### $*"; python -m ba…)
+  ⎿  ### --items 200 --run-id happy
+     run happy: created
+     status: succeeded
+     … +54 lines (ctrl+o to expand)
+  ⎿  Created 06 - update readme.md.txt +85
+       1 + ▐▛███▛█   Claude Code v2.1.337                                
+       2 +▝▜██████▀  Opus 5.5 · Claude Team                              
+       3 + ▝▝   ▝▝   ~\github\codetest                                   
+       4 +                                                               
+       5 +                                                               
+       6 +❯ review de README.md and update it if necessary               
+         +                                                               
+       7 +                                                               
+       8 +  Ran 1 shell command (ctrl+o to expand)                       
+       9 +                                                               
+      10 +● Let me verify the README's claims by actually running the com
+         +mands.                                                         
+      11 +                                                               
+      12 +  Ran 1 shell command (ctrl+o to expand)                       
+      13 +                                                               
+      14 +● All README commands check out: 70 tests pass, the demo runs, 
+         +a repeated id is                                               
+      15 +  reported, and --bad-items writes _FAILED.json. Next I'm compa
+         +ring the manifest                                              
+      16 +  contents against the other docs. · summary                   
+      17 +                                                               
+      18 +  Ran 1 shell command (ctrl+o to expand)                       
+      19 +                                                               
+      20 +● The README is accurate, so I'm leaving it alone and adding th
+         +e missing pieces                                               
+      21 +  a reviewer would want: exit codes, manifest contents, and lin
+         +ks to the other                                                
+      22 +  docs. · summary                                              
+      23 +                                                               
+      24 +● Update(README.md)                                            
+      25 +  ⎿  Added 6 lines                                             
+      26 +      26    `python -m batchrun demo --items 200 --run-id bad -
+         +-bad-items                                                     
+      27 +          `                                                    
+      28 +      27  - To start over, use a new `--run-id` (or delete `dat
+         +a/`).                                                          
+      29 +      28                                                       
+      30 +      29 +Exit codes: `0` when the run is finalized (also when 
+         +it ends `f                                                     
+      31 +         +ailed`: read the printed status or the               
+         +                                                               
+      32 +      30 +manifest), `1` on an error (the run is not finalized)
+         +, `130` on                                                     
+      33 +         + Ctrl+C.                                             
+         +                                                               
+      34 +      31 +                                                     
+         +                                                               
+      35 +      32 +The manifest holds `run_id`, `status`, `total`, `succ
+         +eeded`, `f                                                     
+      36 +         +ailed`, `failure_ratio`, `threshold`                 
+         +                                                               
+      37 +      33 +(0.005), `finished_at` and `failed_items` (`item_id`,
+         + `reason`,                                                     
+      38 +         + `attempts` for each failed item).                   
+         +                                                               
+      39 +      34 +                                                     
+         +                                                               
+      40 +      35  ## See resume (Ctrl+C, then run again)               
+     … +45 lines (ctrl+o to expand)
+  ⎿  Created ai\06 - update readme.md.txt +85
+       1 + ▐▛███▛█   Claude Code v2.1.337                                
+       2 +▝▜██████▀  Opus 5.5 · Claude Team                              
+       3 + ▝▝   ▝▝   ~\github\codetest                                   
+       4 +                                                               
+       5 +                                                               
+       6 +❯ review de README.md and update it if necessary               
+         +                                                               
+       7 +                                                               
+       8 +  Ran 1 shell command (ctrl+o to expand)                       
+       9 +                                                               
+      10 +● Let me verify the README's claims by actually running the com
+         +mands.                                                         
+      11 +                                                               
+      12 +  Ran 1 shell command (ctrl+o to expand)                       
+      13 +                                                               
+      14 +● All README commands check out: 70 tests pass, the demo runs, 
+         +a repeated id is                                               
+      15 +  reported, and --bad-items writes _FAILED.json. Next I'm compa
+         +ring the manifest                                              
+      16 +  contents against the other docs. · summary                   
+      17 +                                                               
+      18 +  Ran 1 shell command (ctrl+o to expand)                       
+      19 +                                                               
+      20 +● The README is accurate, so I'm leaving it alone and adding th
+         +e missing pieces                                               
+      21 +  a reviewer would want: exit codes, manifest contents, and lin
+         +ks to the other                                                
+      22 +  docs. · summary                                              
+      23 +                                                               
+      24 +● Update(README.md)                                            
+      25 +  ⎿  Added 6 lines                                             
+      26 +      26    `python -m batchrun demo --items 200 --run-id bad -
+         +-bad-items                                                     
+      27 +          `                                                    
+      28 +      27  - To start over, use a new `--run-id` (or delete `dat
+         +a/`).                                                          
+      29 +      28                                                       
+      30 +      29 +Exit codes: `0` when the run is finalized (also when 
+         +it ends `f                                                     
+      31 +         +ailed`: read the printed status or the               
+         +                                                               
+      32 +      30 +manifest), `1` on an error (the run is not finalized)
+         +, `130` on                                                     
+      33 +         + Ctrl+C.                                             
+         +                                                               
+      34 +      31 +                                                     
+         +                                                               
+      35 +      32 +The manifest holds `run_id`, `status`, `total`, `succ
+         +eeded`, `f                                                     
+      36 +         +ailed`, `failure_ratio`, `threshold`                 
+         +                                                               
+      37 +      33 +(0.005), `finished_at` and `failed_items` (`item_id`,
+         + `reason`,                                                     
+      38 +         + `attempts` for each failed item).                   
+         +                                                               
+      39 +      34 +                                                     
+         +                                                               
+      40 +      35  ## See resume (Ctrl+C, then run again)               
+     … +45 lines (ctrl+o to expand)
+  ⎿  (timeout 5m)
+
+● Every scenario behaves as expected. Next I'll look for a transient rate that
+  gives a run with a few failures that still passes the 0.5% limit.
+
+● Bash(S="C:/Users/ragomez/AppData/Local/Temp/claude/s/541350969889/scratchpad/v
+      " && for i in 1 2 3; do python -m batchrun demo --db $S/b.db --out $S/runs
+      --items 1000…)
+  ⎿  status: succeeded
+     counts: succeeded=1000 failed=0 pending=0 in_progress=0
+     status: succeeded
+     … +7 lines (ctrl+o to expand)
+  ⎿  Deleted 06 - update readme.md.txt -85
+       1 - ▐▛███▛█   Claude Code v2.1.337                                
+       2 -▝▜██████▀  Opus 5.5 · Claude Team                              
+       3 - ▝▝   ▝▝   ~\github\codetest                                   
+       4 -                                                               
+       5 -                                                               
+       6 -❯ review de README.md and update it if necessary               
+         -                                                               
+       7 -                                                               
+       8 -  Ran 1 shell command (ctrl+o to expand)                       
+       9 -                                                               
+      10 -● Let me verify the README's claims by actually running the com
+         -mands.                                                         
+      11 -                                                               
+      12 -  Ran 1 shell command (ctrl+o to expand)                       
+      13 -                                                               
+      14 -● All README commands check out: 70 tests pass, the demo runs, 
+         -a repeated id is                                               
+      15 -  reported, and --bad-items writes _FAILED.json. Next I'm compa
+         -ring the manifest                                              
+      16 -  contents against the other docs. · summary                   
+      17 -                                                               
+      18 -  Ran 1 shell command (ctrl+o to expand)                       
+      19 -                                                               
+      20 -● The README is accurate, so I'm leaving it alone and adding th
+         -e missing pieces                                               
+      21 -  a reviewer would want: exit codes, manifest contents, and lin
+         -ks to the other                                                
+      22 -  docs. · summary                                              
+      23 -                                                               
+      24 -● Update(README.md)                                            
+      25 -  ⎿  Added 6 lines                                             
+      26 -      26    `python -m batchrun demo --items 200 --run-id bad -
+         --bad-items                                                     
+      27 -          `                                                    
+      28 -      27  - To start over, use a new `--run-id` (or delete `dat
+         -a/`).                                                          
+      29 -      28                                                       
+      30 -      29 +Exit codes: `0` when the run is finalized (also when 
+         -it ends `f                                                     
+      31 -         +ailed`: read the printed status or the               
+         -                                                               
+      32 -      30 +manifest), `1` on an error (the run is not finalized)
+         -, `130` on                                                     
+      33 -         + Ctrl+C.                                             
+         -                                                               
+      34 -      31 +                                                     
+         -                                                               
+      35 -      32 +The manifest holds `run_id`, `status`, `total`, `succ
+         -eeded`, `f                                                     
+      36 -         +ailed`, `failure_ratio`, `threshold`                 
+         -                                                               
+      37 -      33 +(0.005), `finished_at` and `failed_items` (`item_id`,
+         - `reason`,                                                     
+      38 -         + `attempts` for each failed item).                   
+         -                                                               
+      39 -      34 +                                                     
+         -                                                               
+      40 -      35  ## See resume (Ctrl+C, then run again)               
+     … +45 lines (ctrl+o to expand)
+  ⎿  (timeout 5m)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Now I'll add the scenarios section to the README.
+
+● Update(README.md)
+  ⎿  Added 51 lines
+      41  # only the open items are processed; the run is finalized and t
+          he manifest path is printed
+      42  ```
+      43 
+      44 +## Scenarios to try                                            
+      45 +                                                               
+      46 +Each command uses its own `--run-id`, so they can run one after
+         + another against the same                                      
+      47 +`data/` folder. Expected outcome is on the right. Start from a 
+         +clean state by deleting `data/`.                               
+      48 +The fake API runs on threads, so counts in the "flaky" scenario
+         +s can change a little between runs.                            
+      49 +                                                               
+      50 +| # | Scenario | Command | Expected |                          
+      51 +|---|---|---|---|                                              
+      52 +| 1 | Happy path | `python -m batchrun demo --items 200 --run-i
+         +d happy` | `succeeded`, 200/0, `_SUCCESS.json` |               
+      53 +| 2 | Run again (idempotent) | `python -m batchrun demo --items
+         + 200 --run-id happy` | `already exists`, `not reprocessed`, sam
+         +e counts |                                                     
+      54 +| 3 | Bigger run, high concurrency | `python -m batchrun demo -
+         +-items 5000 --concurrency 50 --run-id big` | `succeeded`, 5000/
+         +0 |                                                            
+      55 +| 4 | No parallelism | `python -m batchrun demo --items 300 --c
+         +oncurrency 1 --backoff 0.05 --run-id serial` | `succeeded`, slo
+         +wer |                                                          
+      56 +| 5 | Retries recover transient errors | `python -m batchrun de
+         +mo --items 1000 --transient-rate 0.3 --backoff 0.02 --run-id fl
+         +aky-ok` | usually `succeeded` with 0–5 failed (≤ 0.5%) |       
+      57 +| 6 | Retries exhausted, over the limit | `python -m batchrun d
+         +emo --items 500 --transient-rate 0.5 --backoff 0.05 --run-id fl
+         +aky-bad` | `failed`, ~15 failed (`max_attempts`), `_FAILED.json
+         +` |                                                            
+      58 +| 7 | Bad input and empty output | `python -m batchrun demo --i
+         +tems 200 --bad-items --run-id bad` | `failed`, 194/6 (3%), `_FA
+         +ILED.json` |                                                   
+      59 +| 8 | A failed run is final | `python -m batchrun demo --items 
+         +200 --run-id bad` | `run already finalized as 'failed'`, no rep
+         +rocessing |                                                    
+      60 +| 9 | API completely down | `python -m batchrun demo --items 50
+         + --transient-rate 1.0 --backoff 0.01 --run-id down` | `failed`,
+         + 0/50, every item has 5 attempts |                             
+      61 +| 10 | Missing manifest is rewritten | delete `data/runs/happy/
+         +_SUCCESS.json`, then repeat command 1 | file is back, nothing r
+         +eprocessed |                                                   
+      62 +| 11 | Invalid run id | `python -m batchrun demo --items 10 --r
+         +un-id ../escape` | `error: invalid run_id`, exit code `1` |    
+      63 +| 12 | Empty run | `python -m batchrun demo --items 0 --run-id 
+         +empty` | `error: a run needs at least one item`, exit code `1` 
+         +|                                                              
+      64 +| 13 | Stop and resume | see "See resume" above | exit `130`, t
+         +hen only open items are processed |                            
+      65 +                                                               
+      66 +"194/6" means `succeeded=194 failed=6`. `--backoff 0.0x` only s
+         +hortens the wait between retries so                            
+      67 +the flaky scenarios finish fast. With 5 attempts at a 50% error
+         + rate, about 3% of items fail every                            
+      68 +attempt, which is above the 0.5% limit.                        
+      69 +                                                               
+      70 +Show the exit code after a command: `echo $?` (bash) or `$LASTE
+         +XITCODE` (PowerShell).                                         
+      71 +                                                               
+      72 +Read a manifest (summary, then the first failed items):        
+      73 +                                                               
+      74 +```                                                            
+      75 +python -c "import json,sys; d=json.load(open(sys.argv[1])); f=d
+         +.pop('failed_items'); print(d); print(f[:5])" data/runs/bad/_FA
+         +ILED.json                                                      
+      76 +```                                                            
+      77 +                                                               
+      78 +Look at the item state in SQLite (status and attempts per run):
+      79 +                                                               
+      80 +```                                                            
+      81 +python -c "import sqlite3; c=sqlite3.connect('data/batchrun.db'
+         +); [print(r) for r in c.execute('SELECT run_id, status, COUNT(*
+         +), MAX(attempts) FROM items GROUP BY run_id, status ORDER BY ru
+         +n_id')]"                                                       
+      82 +```                                                            
+      83 +                                                               
+      84 +Scenarios that the CLI cannot set up (a crash between the datab
+         +ase commit and the manifest, a worker                          
+      85 +slower than its lease, two processes on the same run id) are co
+         +vered by `tests/test_e2e.py`:                                  
+      86 +                                                               
+      87 +```                                                            
+      88 +python -m pytest tests/test_e2e.py -v                    # all 
+         +end-to-end scenarios                                           
+      89 +python -m pytest tests/test_e2e.py -v -k "parallel"      # two 
+         +executions / two processes, same run id                        
+      90 +python -m pytest tests/test_e2e.py -v -k "lease"         # leas
+         +e expiry, late result discarded                                
+      91 +python -m pytest tests/test_e2e.py -v -k "crash or restart"  # 
+         +crash and restart, then finalize                               
+      92 +python -m pytest tests/test_e2e.py -v -k "threshold"     # 0.5%
+         + limit boundaries                                              
+      93 +```                                                            
+      94 +                                                               
+      95  ## Tests
+      96 
+      97  ```
+
+● I'll check the commands I haven't run yet (scenarios 3 and 4, the two
+  inspection one-liners, and the pytest filters).
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● I added a "Scenarios to try" section to README.md, between "See resume" and
+  "Tests". I ran every command in it against a scratch database first, so the
+  expected results in the table are real outputs.
+
+  The table (13 scenarios): each has a one-line command and the result you
+  should see.
+  - Successful runs: a normal 200-item run, a 5,000-item run with 50 parallel
+    calls, and a run with one call at a time.
+  - Running the same run again: a successful run is not processed twice, and a
+    failed run stays failed.
+  - Temporary errors fixed by retries: a 30% error rate usually ends succeeded
+    with 0–5 failed items out of 1,000, which is within the 0.5% limit.
+  - Failed runs: retries run out at a 50% error rate (about 15 of 500 fail, so
+    the run fails); --bad-items gives 6 of 200 failed (3%); and an API that is
+    always down fails all 50 items after 5 attempts each.
+  - Other cases: a deleted _SUCCESS.json is written again without reprocessing
+    anything; an invalid run id and an empty run both exit with code 1; and
+    stop-and-resume points to the existing Ctrl+C section.
+
+  Helpers after the table:
+  - How to see the exit code in bash and in PowerShell.
+  - A one-liner that prints a manifest's summary and its first failed items.
+  - A one-liner that shows item status and attempt counts per run from SQLite.
+
+  Cases the CLI can't set up: a crash between the database commit and the
+  manifest, a worker slower than its lease, and two processes on the same run
+  id. For these the README gives pytest -k filters (parallel, lease, crash or 
+  restart, threshold) that run the matching tests in tests/test_e2e.py. All four
+  filters pass.
+
+  Results can vary: the fake API runs on threads, so failure counts in the two
+  error-rate scenarios change slightly between runs. In my runs, scenario 5 had
+  0, 3 and 4 failures, so it passed each time. In rare runs it may go over 5 and
+  end failed, which is why the table says "usually".
+
+  I haven't committed the change. Tell me if you want it committed on master.
+
+✻ Baked for 4m 3s · done 18:19
+
+※ recap: I added a "Scenarios to try" section to the README with 13 tested commands for reviewers (happy paths, failed runs, reruns, errors) plus test filters. Next, tell me whether to commit it on master. (turn off recaps in /config)
